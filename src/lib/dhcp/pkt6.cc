@@ -6,6 +6,7 @@
 
 #include <config.h>
 
+#include <dhcp/option_int_array.h>
 #include <dhcp/dhcp6.h>
 #include <dhcp/libdhcp++.h>
 #include <dhcp/option.h>
@@ -914,7 +915,29 @@ void Pkt6::copyRelayInfo(const Pkt6Ptr& question) {
             info.options_.insert(make_pair(opt->getType(), opt));
         }
 
-        /// @todo: Implement support for ERO (Echo Request Option, RFC4994)
+        // Handle ERO (Echo Request Option, RFC4994)
+        // If the relay agent included an ERO, echo back the requested options
+        OptionUint16ArrayPtr ero_opt = boost::dynamic_pointer_cast<OptionUint16Array>(
+            question->getNonCopiedRelayOption(D6O_ERO, i));
+        if (ero_opt) {
+            std::vector<uint16_t> requested_options = ero_opt->getValues();
+
+            for (std::vector<uint16_t>::const_iterator it = requested_options.begin();
+                 it != requested_options.end(); ++it) {
+                uint16_t requested_opt_code = *it;
+
+                // Skip if this option is already in the relay-reply
+                if (info.options_.find(requested_opt_code) != info.options_.end()) {
+                    continue;
+                }
+
+                // Look up the requested option in the relay-forward message
+                OptionPtr requested_opt = question->getNonCopiedRelayOption(requested_opt_code, i);
+                if (requested_opt) {
+                    info.options_.insert(make_pair(requested_opt_code, requested_opt));
+                }
+            }
+        }
 
         // Add this relay-forw info (client's message) to our relay-repl
         // message (server's response)
