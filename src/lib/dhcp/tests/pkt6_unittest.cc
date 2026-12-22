@@ -2523,4 +2523,101 @@ TEST_F(Pkt6Test, emptyRelayForw) {
     EXPECT_THROW_MSG(pkt->unpack(), BadValue, "Mandatory options missing");
 }
 
+// Builds a Relay-forw message in wire format, relayed twice, and parses it.
+// The outer relay (closest to the server) sends Interface-Id, Remote-Id and
+// Subscriber-Id, and an ERO with the given option codes. The inner relay
+// (closest to the client) sends Interface-Id and Remote-Id without an ERO.
+Pkt6Ptr
+createRelayedWithEro(const std::vector<uint16_t>& ero_codes) {
+    Pkt6Ptr msg(new Pkt6(DHCPV6_SOLICIT, 0x123456));
+
+    auto addOption = [](Pkt6::RelayInfo& relay, uint16_t code, uint8_t fill) {
+        OptionPtr opt(new Option(Option::V6, code, OptionBuffer(6, fill)));
+        relay.options_.insert(std::make_pair(code, opt));
+    };
+
+    Pkt6::RelayInfo outer;
+    outer.msg_type_ = DHCPV6_RELAY_FORW;
+    outer.hop_count_ = 1;
+    outer.linkaddr_ = IOAddress("2001:db8::1");
+    outer.peeraddr_ = IOAddress("fe80::1");
+    addOption(outer, D6O_INTERFACE_ID, 0x11);
+    addOption(outer, D6O_REMOTE_ID, 0x12);
+    addOption(outer, D6O_SUBSCRIBER_ID, 0x13);
+    OptionUint16ArrayPtr ero(new OptionUint16Array(Option::V6, D6O_ERO));
+    ero->setValues(ero_codes);
+    outer.options_.insert(std::make_pair(static_cast<unsigned int>(D6O_ERO), ero));
+    msg->addRelayInfo(outer);
+
+    Pkt6::RelayInfo inner;
+    inner.msg_type_ = DHCPV6_RELAY_FORW;
+    inner.hop_count_ = 0;
+    inner.linkaddr_ = IOAddress("2001:db8::2");
+    inner.peeraddr_ = IOAddress("fe80::2");
+    addOption(inner, D6O_INTERFACE_ID, 0x21);
+    addOption(inner, D6O_REMOTE_ID, 0x22);
+    msg->addRelayInfo(inner);
+
+    msg->pack();
+    const uint8_t* wire = static_cast<const uint8_t*>(msg->getBuffer().getData());
+    Pkt6Ptr parsed(new Pkt6(wire, msg->getBuffer().getLength()));
+    parsed->unpack();
+    return (parsed);
+}
+
+// Checks that the options a relay asks for in its ERO (RFC 4994) are echoed
+// back, unchanged, to that relay only.
+TEST_F(Pkt6Test, relayEchoRequestOption) {
+    Pkt6Ptr query;
+    ASSERT_NO_THROW(query = createRelayedWithEro({ D6O_REMOTE_ID }));
+    ASSERT_EQ(2, query->relay_info_.size());
+
+    Pkt6Ptr response(new Pkt6(DHCPV6_ADVERTISE, query->getTransid()));
+    response->copyRelayInfo(query);
+    ASSERT_EQ(2, response->relay_info_.size());
+
+    // Outer relay: Interface-Id is always echoed, Remote-Id was asked for.
+    // Subscriber-Id and the ERO itself were not asked for.
+    const OptionCollection& outer = response->relay_info_[0].options_;
+    EXPECT_EQ(2, outer.size());
+    EXPECT_EQ(1, outer.count(D6O_INTERFACE_ID));
+    ASSERT_EQ(1, outer.count(D6O_REMOTE_ID));
+    EXPECT_TRUE(outer.find(D6O_REMOTE_ID)->second->equals(
+        query->relay_info_[0].options_.find(D6O_REMOTE_ID)->second));
+
+    // Inner relay sent no ERO, so it gets its Interface-Id only.
+    const OptionCollection& inner = response->relay_info_[1].options_;
+    EXPECT_EQ(1, inner.size());
+    EXPECT_EQ(1, inner.count(D6O_INTERFACE_ID));
+}
+
+// Checks an ERO that lists several options, one of them twice, one that is
+// echoed anyway, one the relay did not send, and the Relay-Msg option.
+TEST_F(Pkt6Test, relayEchoRequestOptionCornerCases) {
+    Pkt6Ptr query;
+    ASSERT_NO_THROW(query = createRelayedWithEro({ D6O_SUBSCRIBER_ID,
+                                                   D6O_INTERFACE_ID,
+                                                   D6O_REMOTE_ID,
+                                                   D6O_REMOTE_ID,
+                                                   D6O_CLIENT_LINKLAYER_ADDR,
+                                                   D6O_RELAY_MSG }));
+
+    Pkt6Ptr response(new Pkt6(DHCPV6_ADVERTISE, query->getTransid()));
+    response->copyRelayInfo(query);
+    ASSERT_EQ(2, response->relay_info_.size());
+
+    const OptionCollection& outer = response->relay_info_[0].options_;
+    EXPECT_EQ(3, outer.size());
+    EXPECT_EQ(1, outer.count(D6O_INTERFACE_ID));
+    EXPECT_EQ(1, outer.count(D6O_REMOTE_ID));
+    EXPECT_EQ(1, outer.count(D6O_SUBSCRIBER_ID));
+
+    // The ERO gets no special treatment: RFC 4994 section 5 says that every
+    // requested option that was received must be copied.
+    ASSERT_NO_THROW(query = createRelayedWithEro({ D6O_ERO }));
+    response.reset(new Pkt6(DHCPV6_ADVERTISE, query->getTransid()));
+    response->copyRelayInfo(query);
+    EXPECT_EQ(1, response->relay_info_[0].options_.count(D6O_ERO));
+}
+
 }  // namespace
