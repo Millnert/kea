@@ -26,6 +26,8 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <cerrno>
+#include <cstring>
+#include <fcntl.h>
 #include <sys/resource.h>
 
 using namespace std;
@@ -392,6 +394,10 @@ LFCController::processLeases() const {
       .arg(lf_output.getWrites())
       .arg(lf_output.getWriteErrs());
 
+    // The file must be on the disk before it gets its new name: with that
+    // name the next run takes it for complete
+    flush(getOutputFile());
+
     // Once we've finished the output file move it to the complete file
     if (rename(getOutputFile().c_str(), getFinishFile().c_str()) != 0) {
         isc_throw(RunTimeFail, "Unable to move output (" << output_file_
@@ -401,7 +407,35 @@ LFCController::processLeases() const {
 }
 
 void
+LFCController::flush(const std::string& path) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        isc_throw(RunTimeFail, "Unable to open '" << path
+                  << "' to flush it to the disk, error: " << strerror(errno));
+    }
+
+    int result;
+    do {
+        result = fsync(fd);
+    } while ((result != 0) && (errno == EINTR));
+    const int error = errno;
+    static_cast<void>(close(fd));
+    if (result != 0) {
+        isc_throw(RunTimeFail, "Unable to flush '" << path
+                  << "' to the disk, error: " << strerror(error));
+    }
+}
+
+void
 LFCController::fileRotate() const {
+    // The finish file, and its name, must be on the disk before the files
+    // it was made from go. Otherwise a power failure can leave neither. It
+    // can be from a run that ended before it got here, so do both.
+    flush(getFinishFile());
+    const size_t slash = getFinishFile().rfind('/');
+    flush((slash == std::string::npos) ? "." :
+          getFinishFile().substr(0, slash + 1));
+
     // Remove the old previous file
     if ((remove(getPreviousFile().c_str()) != 0) &&
         (errno != ENOENT)) {

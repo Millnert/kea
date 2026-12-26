@@ -1,0 +1,5 @@
+[bug]		brainmill
+	kea-lfc now flushes the cleaned lease file and its
+	directory to the disk before it deletes the files it
+	was made from. After a power failure soon after a
+	cleanup the leases could be lost.

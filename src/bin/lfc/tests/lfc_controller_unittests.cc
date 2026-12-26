@@ -11,6 +11,7 @@
 #include <util/pid_file.h>
 
 #include <cerrno>
+#include <unistd.h>
 #include <fstream>
 
 #include <gtest/gtest.h>
@@ -367,6 +368,66 @@ TEST_F(LFCControllerTest, fileRotate) {
 /// here.  We check: both files available, only previous, only copy
 /// neither and one of them having many lease errors.  This is the
 /// v4 version.
+
+/// @brief Verify that no file is deleted when the new one can't be flushed.
+///
+/// The new file is a link to /dev/null: that can be opened and written, and
+/// fsync fails on it.
+TEST_F(LFCControllerTest, failedFlush) {
+    char* argv[] = { const_cast<char*>("progName"),
+                     const_cast<char*>("-4"),
+                     const_cast<char*>("-x"),
+                     const_cast<char*>(xstr_.c_str()),
+                     const_cast<char*>("-i"),
+                     const_cast<char*>(istr_.c_str()),
+                     const_cast<char*>("-o"),
+                     const_cast<char*>(ostr_.c_str()),
+                     const_cast<char*>("-c"),
+                     const_cast<char*>(cstr_.c_str()),
+                     const_cast<char*>("-f"),
+                     const_cast<char*>(fstr_.c_str()),
+                     const_cast<char*>("-p"),
+                     const_cast<char*>(pstr_.c_str())
+    };
+    int argc = 14;
+    const string a = v4_hdr_ + "192.0.2.1,06:07:08:09:0a:bc,,"
+                     "200,200,8,1,1,host.example.com,1,,0\n";
+    const string b = v4_hdr_ + "192.0.2.2,06:07:08:09:0a:bd,,"
+                     "200,200,8,1,1,host.example.com,1,,0\n";
+
+    // The output file: it doesn't become the finish file.
+    writeFile(xstr_, a);
+    writeFile(istr_, b);
+    ASSERT_EQ(0, symlink("/dev/null", ostr_.c_str()));
+    LFCController output;
+    launch(output, argc, argv);
+    EXPECT_EQ(readFile(xstr_), a);
+    EXPECT_EQ(readFile(istr_), b);
+    EXPECT_TRUE(noExist(fstr_));
+    EXPECT_TRUE(noExist(pstr_));
+    removeTestFile();
+
+    // A finish file that a previous run left.
+    writeFile(xstr_, a);
+    writeFile(istr_, b);
+    ASSERT_EQ(0, symlink("/dev/null", fstr_.c_str()));
+    LFCController finish;
+    launch(finish, argc, argv);
+    EXPECT_EQ(readFile(xstr_), a);
+    EXPECT_EQ(readFile(istr_), b);
+    EXPECT_TRUE(noExist(pstr_));
+    LFCController rotate;
+    rotate.parseArgs(argc, argv);
+    EXPECT_THROW(rotate.fileRotate(), RunTimeFail);
+    removeTestFile();
+
+    // Without a finish file there is nothing to replace them with.
+    writeFile(xstr_, a);
+    writeFile(istr_, b);
+    EXPECT_THROW(rotate.fileRotate(), RunTimeFail);
+    EXPECT_EQ(readFile(xstr_), a);
+    EXPECT_EQ(readFile(istr_), b);
+}
 
 TEST_F(LFCControllerTest, launch4) {
     LFCController lfc_controller;

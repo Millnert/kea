@@ -94,7 +94,10 @@ public:
     /// a previous instance was interrupted, delete the work files (previous
     /// & copy) and move the finish file to be the new previous file.
     ///
-    /// @throw RunTimeFail if we can't manipulate the files.
+    /// The finish file and its directory are flushed to the disk first. If
+    /// that fails no file is deleted.
+    ///
+    /// @throw RunTimeFail if we can't flush or manipulate the files.
     void fileRotate() const;
 
     /// @name Accessor methods mainly used for testing purposes
@@ -180,15 +183,22 @@ private:
     ///
     /// Read in the leases from any previous & copy files we have and
     /// write the results out to the output file.  Upon completion of
-    /// the write move the file to the finish file.
+    /// the write flush the file to the disk and move it to the finish file.
     ///
     /// @tparam LeaseObjectType A @c Lease4 or @c Lease6.
     /// @tparam LeaseFileType A @c CSVLeaseFile4 or @c CSVLeaseFile6.
     /// @tparam StorageType A @c Lease4Storage or @c Lease6Storage.
     ///
-    /// @throw RunTimeFail if we can't move the file.
+    /// @throw RunTimeFail if we can't flush or move the file.
     template<typename LeaseObjectType, typename LeaseFileType, typename StorageType>
     void processLeases() const;
+
+    /// @brief Flush a file or a directory to the disk.
+    ///
+    /// @param path Name of the file or directory.
+    ///
+    /// @throw RunTimeFail if it can't be opened or flushed.
+    static void flush(const std::string& path);
 
     ///@brief Start up the logging system
     ///
