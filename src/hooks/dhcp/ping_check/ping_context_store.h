@@ -194,7 +194,7 @@ public:
     PingContextPtr getNextToSend();
 
     /// @brief Fetches the context in WAITING_FOR_REPLY with the oldest expiration
-    /// time that has not already passed (i.e. is still in the future)
+    /// time, also when that has passed: nobody has dealt with that one yet
     ///
     /// @return pointer to the matching PingContext or an empty pointer if
     /// not found.

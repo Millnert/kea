@@ -286,6 +286,17 @@ public:
         EXPECT_EQ(queries_[2], context->getQuery());
         EXPECT_EQ(start_time + milliseconds(500), context->getNextExpiry());
 
+        // One whose time is up is still the next to expire: until somebody has
+        // dealt with it, the timer must not be cancelled.
+        ASSERT_NO_THROW_LOG(context = store.getContextByAddress(leases_[1]->addr_));
+        context->setNextExpiry(start_time - milliseconds(10));
+        ASSERT_NO_THROW_LOG(store.updateContext(context));
+        ASSERT_NO_THROW_LOG(context = store.getExpiresNext());
+        ASSERT_TRUE(context);
+        EXPECT_EQ(leases_[1], context->getLease());
+        context->setNextExpiry(start_time + milliseconds(1000));
+        ASSERT_NO_THROW_LOG(store.updateContext(context));
+
         // Fetch all that have expired since current time.  Should be none.
         PingContextCollectionPtr expired_since;
         ASSERT_NO_THROW_LOG(expired_since = store.getExpiredSince());

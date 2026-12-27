@@ -102,7 +102,7 @@ PingContextPtr
 PingContextStore::getExpiresNext() {
     MultiThreadingLock lock(*mutex_);
     auto const& index = pings_.get<ExpirationIndexTag>();
-    auto context_iter = index.lower_bound(boost::make_tuple(true, PingContext::now() + milliseconds(1)));
+    auto context_iter = index.lower_bound(boost::make_tuple(true, PingContext::MIN_TIME()));
     return (context_iter == index.end() ? PingContextPtr()
             : PingContextPtr(new PingContext(**context_iter)));
 }
