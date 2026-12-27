@@ -277,14 +277,19 @@ FreeLeaseQueueAllocator::initAfterConfigureInternal() {
     }
     // Install the callbacks for lease add, update and delete in the interface manager.
     // These callbacks will ensure that we have up-to-date free lease queue.
+    // The owner is different for each instance: during a reconfiguration, the
+    // allocator of the old configuration still exists.
+    std::ostringstream owner;
+    owner << FLQ_OWNER << "-" << this;
+    callback_owner_ = owner.str();
     auto& lease_mgr = LeaseMgrFactory::instance();
-    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_ADD_LEASE, FLQ_OWNER, subnet->getID(), pool_type_,
+    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_ADD_LEASE, callback_owner_, subnet->getID(), pool_type_,
                                std::bind(&FreeLeaseQueueAllocator::addLeaseCallback, this,
                                          std::placeholders::_1));
-    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_UPDATE_LEASE, FLQ_OWNER, subnet->getID(), pool_type_,
+    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_UPDATE_LEASE, callback_owner_, subnet->getID(), pool_type_,
                                std::bind(&FreeLeaseQueueAllocator::updateLeaseCallback, this,
                                          std::placeholders::_1));
-    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_DELETE_LEASE, FLQ_OWNER, subnet->getID(), pool_type_,
+    lease_mgr.registerCallback(TrackingLeaseMgr::TRACK_DELETE_LEASE, callback_owner_, subnet->getID(), pool_type_,
                                std::bind(&FreeLeaseQueueAllocator::deleteLeaseCallback, this,
                                          std::placeholders::_1));
 }

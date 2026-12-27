@@ -254,6 +254,16 @@ public:
     /// @param lease_type a lease type.
     void unregisterCallbacks(SubnetID subnet_id, Lease::Type lease_type);
 
+    /// @brief Unregisters the callbacks of one owner for a given subnet identifier.
+    ///
+    /// Callbacks that others have registered for the same subnet stay.
+    ///
+    /// @param owner callback owner identifier.
+    /// @param subnet_id a subnet identifier.
+    /// @param lease_type a lease type.
+    void unregisterCallbacks(const std::string& owner, SubnetID subnet_id,
+                             Lease::Type lease_type);
+
     /// @brief Unregisters all callbacks.
     void unregisterAllCallbacks();
 

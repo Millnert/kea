@@ -375,6 +375,37 @@ TEST_F(TrackingLeaseMgrTest, unregisterCallbacksBySubnetID) {
     EXPECT_NO_THROW(mgr.unregisterCallbacks(SUBNET_ID_GLOBAL, Lease::TYPE_V4));
 }
 
+// Test that unregistering the callbacks of one owner leaves the others'.
+TEST_F(TrackingLeaseMgrTest, unregisterCallbacksByOwner) {
+    DatabaseConnection::ParameterMap pmap;
+    ConcreteLeaseMgr mgr(pmap);
+
+    for (auto const& owner : { "flq-1", "flq-2" }) {
+        for (auto type : { TrackingLeaseMgr::TRACK_ADD_LEASE, TrackingLeaseMgr::TRACK_DELETE_LEASE }) {
+            EXPECT_NO_THROW(mgr.registerCallback(type, owner, 1, Lease::TYPE_V4,
+                                                 std::bind(&TrackingLeaseMgrTest::logCallback,
+                                                           this, type, 1, ph::_1)));
+        }
+    }
+    EXPECT_NO_THROW(mgr.trackDeleteLease(initializeLease(1, "192.0.2.1")));
+    EXPECT_EQ(2U, logs_.size());
+
+    // Another owner, subnet or lease type: nothing changes.
+    EXPECT_NO_THROW(mgr.unregisterCallbacks("flq", 1, Lease::TYPE_V4));
+    EXPECT_NO_THROW(mgr.unregisterCallbacks("flq-1", 2, Lease::TYPE_V4));
+    EXPECT_NO_THROW(mgr.unregisterCallbacks("flq-1", 1, Lease::TYPE_NA));
+    EXPECT_NO_THROW(mgr.trackDeleteLease(initializeLease(1, "192.0.2.1")));
+    EXPECT_EQ(4U, logs_.size());
+
+    EXPECT_NO_THROW(mgr.unregisterCallbacks("flq-1", 1, Lease::TYPE_V4));
+    EXPECT_NO_THROW(mgr.trackAddLease(initializeLease(1, "192.0.2.1")));
+    EXPECT_NO_THROW(mgr.trackDeleteLease(initializeLease(1, "192.0.2.1")));
+    EXPECT_EQ(6U, logs_.size());
+
+    EXPECT_NO_THROW(mgr.unregisterCallbacks("flq-2", 1, Lease::TYPE_V4));
+    EXPECT_FALSE(mgr.hasCallbacks());
+}
+
 /// Test unregistering all callbacks.
 TEST_F(TrackingLeaseMgrTest, unregisterAllCallbacks) {
     DatabaseConnection::ParameterMap pmap;

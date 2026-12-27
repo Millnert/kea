@@ -201,6 +201,14 @@ protected:
     /// derived allocators.
     virtual void initAfterConfigureInternal() {}
 
+    /// @brief Owner of the callbacks that this allocator has registered in
+    /// the lease manager.
+    ///
+    /// It must be different for each allocator instance, because two instances
+    /// for the same subnet identifier exist during a reconfiguration. It is
+    /// empty when the allocator registers no callbacks.
+    std::string callback_owner_;
+
 private:
 
     /// @brief Picks an address.

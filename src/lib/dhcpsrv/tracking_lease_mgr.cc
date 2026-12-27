@@ -101,6 +101,20 @@ TrackingLeaseMgr::unregisterCallbacks(SubnetID subnet_id, Lease::Type lease_type
 }
 
 void
+TrackingLeaseMgr::unregisterCallbacks(const std::string& owner, SubnetID subnet_id,
+                                      Lease::Type lease_type) {
+    auto& idx = callbacks_->get<1>();
+    auto range = idx.equal_range(boost::make_tuple(subnet_id, lease_type));
+    for (auto it = range.first; it != range.second; ) {
+        if (it->owner == owner) {
+            it = idx.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
+void
 TrackingLeaseMgr::unregisterAllCallbacks() {
     callbacks_->clear();
 }

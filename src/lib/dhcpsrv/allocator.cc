@@ -25,13 +25,16 @@ Allocator::Allocator(Lease::Type type, const WeakSubnetPtr& subnet)
 }
 
 Allocator::~Allocator() {
-    if (!LeaseMgrFactory::haveInstance()) {
-        // If there is no lease manager instance, the callbacks are
-        // gone already anyway.
+    if (callback_owner_.empty() || !LeaseMgrFactory::haveInstance()) {
+        // If this allocator has registered no callbacks, there is nothing to
+        // do. If there is no lease manager instance, the callbacks are gone
+        // already anyway.
         return;
     }
-    // Remove the callbacks.
-    LeaseMgrFactory::instance().unregisterCallbacks(subnet_id_, pool_type_);
+    // Remove our own callbacks only. After a reconfiguration, this is the
+    // allocator of the old configuration, and the one of the new configuration
+    // has already registered its callbacks for the same subnet identifier.
+    LeaseMgrFactory::instance().unregisterCallbacks(callback_owner_, subnet_id_, pool_type_);
 }
 
 bool

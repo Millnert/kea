@@ -1,0 +1,7 @@
+[bug]		brainmill
+	The Free Lease Queue allocator works after a
+	reconfiguration again. The allocators of the old
+	configuration removed the callbacks that those of the
+	new one had registered for the same subnet, and an
+	address in use at that time was not offered again
+	when its lease had ended or was deleted.

@@ -68,6 +68,9 @@ public:
 
     /// @brief test client class guards.
     void testClientClassGuards();
+
+    /// @brief test that leases are tracked after a reconfiguration.
+    void testReconfiguration();
 };
 
 // Test that the allocator returns the correct type.
@@ -526,6 +529,63 @@ TEST_F(FreeLeaseQueueAllocatorTest4, clientClassGuards) {
 TEST_F(FreeLeaseQueueAllocatorTest4, clientClassGuardsMultiThreading) {
     MultiThreadingTest mt(true);
     testClientClassGuards();
+}
+
+// Test that the allocator of a new configuration still learns of the leases
+// when the allocator of the old configuration, for the same subnet identifier,
+// is gone.
+void
+FreeLeaseQueueAllocatorTest4::testReconfiguration() {
+    auto& lease_mgr = LeaseMgrFactory::instance();
+
+    // All addresses of the pool are in use.
+    std::vector<Lease4Ptr> leases;
+    for (auto i = 0; i < 10; ++i) {
+        leases.push_back(createLease4(IOAddress(IOAddress("192.0.2.100").toUint32() + i), i));
+        ASSERT_TRUE(lease_mgr.addLease(leases.back()));
+    }
+    auto old_alloc = boost::make_shared<FreeLeaseQueueAllocator>(Lease::TYPE_V4, subnet_);
+    ASSERT_NO_THROW(old_alloc->initAfterConfigure());
+
+    // The new configuration has the same subnet. The lease manager is created
+    // anew, without the old callbacks, before its allocators are initialized.
+    auto subnet = Subnet4::create(IOAddress("192.0.2.0"), 24, 1, 2, 3, subnet_->getID());
+    auto pool = boost::make_shared<Pool4>(IOAddress("192.0.2.100"), IOAddress("192.0.2.109"));
+    subnet->addPool(pool);
+    lease_mgr.unregisterAllCallbacks();
+    FreeLeaseQueueAllocator alloc(Lease::TYPE_V4, subnet);
+    ASSERT_NO_THROW(alloc.initAfterConfigure());
+    EXPECT_TRUE(alloc.pickAddress(cc_, clientid_, IOAddress("0.0.0.0")).isV4Zero());
+
+    // The old configuration goes away after that.
+    old_alloc.reset();
+
+    // A deleted lease and a reclaimed one are free again.
+    ASSERT_TRUE(lease_mgr.deleteLease(leases[3]));
+    EXPECT_EQ("192.0.2.103", alloc.pickAddress(cc_, clientid_, IOAddress("0.0.0.0")).toText());
+    auto reclaimed = boost::make_shared<Lease4>(*lease_mgr.getLease4(IOAddress("192.0.2.107")));
+    reclaimed->state_ = Lease::STATE_EXPIRED_RECLAIMED;
+    ASSERT_NO_THROW(lease_mgr.updateLease4(reclaimed));
+    std::set<std::string> addresses;
+    for (auto i = 0; i < 4; ++i) {
+        addresses.insert(alloc.pickAddress(cc_, clientid_, IOAddress("0.0.0.0")).toText());
+    }
+    EXPECT_EQ(std::set<std::string>({ "192.0.2.103", "192.0.2.107" }), addresses);
+
+    // A new lease takes its address out of the queue.
+    ASSERT_TRUE(lease_mgr.addLease(createLease4(IOAddress("192.0.2.103"), 20)));
+    for (auto i = 0; i < 3; ++i) {
+        EXPECT_EQ("192.0.2.107", alloc.pickAddress(cc_, clientid_, IOAddress("0.0.0.0")).toText());
+    }
+}
+
+TEST_F(FreeLeaseQueueAllocatorTest4, reconfiguration) {
+    testReconfiguration();
+}
+
+TEST_F(FreeLeaseQueueAllocatorTest4, reconfigurationMultiThreading) {
+    MultiThreadingTest mt(true);
+    testReconfiguration();
 }
 
 /// @brief Test fixture class for the DHCPv6 Free Lease Queue allocator.
