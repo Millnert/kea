@@ -1,0 +1,7 @@
+[bug]		brainmill
+	The Ping Check hook library lets go of its pings when
+	it is unloaded. When a ping was waiting during a
+	reconfiguration, the server refused the new
+	configuration with "some libraries are still opened",
+	stopped serving, and kept a socket open and a CPU busy
+	afterwards.

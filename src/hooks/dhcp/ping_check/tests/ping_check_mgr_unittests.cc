@@ -37,6 +37,15 @@ using namespace boost::asio::error;
 
 namespace ph = std::placeholders;
 
+// From ping_check_callouts.cc.
+namespace isc {
+namespace ping_check {
+extern PingCheckMgrPtr mgr;
+} // end of namespace ping_check
+} // end of namespace isc
+
+extern "C" int unload();
+
 namespace {
 
 // Test fixture used to distinguish tests that require root privileges.
@@ -1785,6 +1794,53 @@ public:
     /// @brief Marks the start time of a test.
     TimeStamp test_start_time_;
 
+    /// @brief Checks that unload() lets go of a ping that waits for its reply.
+    ///
+    /// What the parked packet holds keeps the hook libraries open in the
+    /// server: when it outlives unload(), the server cannot load the libraries
+    /// of its new configuration.
+    void testUnloadWhilePingWaits() {
+        SKIP_IF(notRoot());
+
+        ASSERT_NO_THROW_LOG(createMgr(3, 1, 60000, true));
+        ASSERT_TRUE(mgr_);
+
+        // Park a query. The closure holds what stands for the callout handle.
+        auto held = boost::make_shared<int>(0);
+        boost::weak_ptr<int> weak_held(held);
+        auto lqp = makeLeaseQueryPair(IOAddress("127.0.0.101"), 101);
+        HooksManager::park("lease4_offer", lqp.query_, [held]() { });
+        held.reset();
+        ASSERT_NO_THROW_LOG(mgr_->startPing(lqp.lease_, lqp.query_, parking_lot_));
+
+        // The echo is sent and the timer runs.
+        {
+            auto const& store = mgr_->getStore();
+            PingContextPtr context;
+            ASSERT_NO_THROW_LOG(context = store->getContextByAddress(lqp.lease_->addr_));
+            ASSERT_TRUE(context);
+            context->beginWaitingForReply();
+            ASSERT_NO_THROW_LOG(store->updateContext(context));
+            ASSERT_NO_THROW_LOG(mgr_->setNextExpiration());
+            ASSERT_NE(PingContext::EMPTY_TIME(), mgr_->getNextExpiry());
+        }
+
+        // The server turns multi-threading off and discards the parked packets
+        // before it unloads the libraries.
+        MultiThreadingMgr::instance().setMode(false);
+        parking_lot_.reset();
+        HooksManager::clearParkingLots();
+        EXPECT_FALSE(weak_held.expired());
+
+        boost::weak_ptr<PingCheckMgr> weak_mgr(mgr_);
+        isc::ping_check::mgr = mgr_;
+        mgr_.reset();
+        EXPECT_EQ(0, unload());
+
+        EXPECT_TRUE(weak_mgr.expired());
+        EXPECT_TRUE(weak_held.expired());
+    }
+
     /// @brief Parking lot where the associated query is parked.
     /// If empty parking is not being employed.
     ParkingLotHandlePtr parking_lot_;
@@ -1927,6 +1983,15 @@ TEST_F(RootPingCheckMgrTest, checkSuspendedST) {
 TEST_F(RootPingCheckMgrTest, checkSuspendedMT) {
     MultiThreadingTest mt;
     testCheckSuspended();
+}
+
+TEST_F(RootPingCheckMgrTest, unloadWhilePingWaitsST) {
+    testUnloadWhilePingWaits();
+}
+
+TEST_F(RootPingCheckMgrTest, unloadWhilePingWaitsMT) {
+    MultiThreadingTest mt;
+    testUnloadWhilePingWaits();
 }
 
 } // end of anonymous namespace

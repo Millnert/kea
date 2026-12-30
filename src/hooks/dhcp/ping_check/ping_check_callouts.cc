@@ -230,6 +230,11 @@ int load(LibraryHandle& handle) {
 int unload() {
     if (mgr) {
         IOServiceMgr::instance().unregisterIOService(mgr->getIOService());
+        // While a ping waits, the expiration timer holds the manager, so
+        // that reset() alone does not destroy it. The manager holds the
+        // parked queries, and they hold the hook libraries: the server
+        // could not load its libraries again.
+        mgr->stopService();
         mgr.reset();
     }
     LOG_INFO(ping_check_logger, PING_CHECK_UNLOAD);
